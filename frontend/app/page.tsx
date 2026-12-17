@@ -16,33 +16,41 @@ export default function HomePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  async function loadPlantings(hasSession: boolean) {
+    if (!hasSession) {
+      setPlantings([]);
+      setError(null);
+      setLoading(false);
+      return;
+    }
+
+    try {
+      setLoading(true);
+      setError(null);
+      const data = await apiFetch("/plantings/");
+      setPlantings(Array.isArray(data) ? data : data.results ?? []);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Failed to load plantings";
+      if (message.includes("401") || message.includes("403")) {
+        setError("Your session expired or was rejected. Please sign in again.");
+      } else {
+        setError(message);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
   useEffect(() => {
     let active = true;
 
     async function init() {
-      try {
-        setLoading(true);
-        setError(null);
-
-        const { data: sessionData } = await supabase.auth.getSession();
-        if (active) {
-          setUserEmail(sessionData.session?.user?.email ?? null);
-        }
-
-        const data = await apiFetch("/plantings/");
-        if (active) {
-          setPlantings(Array.isArray(data) ? data : data.results ?? []);
-        }
-      } catch (err) {
-        if (active) {
-          setError(
-            err instanceof Error ? err.message : "Failed to connect to API"
-          );
-        }
-      } finally {
-        if (active) {
-          setLoading(false);
-        }
+      const { data: sessionData } = await supabase.auth.getSession();
+      const email = sessionData.session?.user?.email ?? null;
+      if (active) {
+        setUserEmail(email);
+        await loadPlantings(Boolean(sessionData.session));
       }
     }
 
@@ -50,9 +58,9 @@ export default function HomePage() {
 
     const { data: authListener } = supabase.auth.onAuthStateChange(
       (_event, session) => {
-        if (active) {
-          setUserEmail(session?.user?.email ?? null);
-        }
+        if (!active) return;
+        setUserEmail(session?.user?.email ?? null);
+        loadPlantings(Boolean(session));
       }
     );
 
@@ -65,6 +73,7 @@ export default function HomePage() {
   async function handleSignOut() {
     await supabase.auth.signOut();
     setPlantings([]);
+    setError(null);
   }
 
   return (
@@ -113,23 +122,35 @@ export default function HomePage() {
       <section className="space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-xl font-semibold">Recent Plantings</h2>
-          <span className="text-sm text-gray-500">
-            Total: {plantings.length}
-          </span>
+          {userEmail && (
+            <span className="text-sm text-gray-500">
+              Total: {plantings.length}
+            </span>
+          )}
         </div>
 
         {loading ? (
-          <p className="text-gray-500">Loading plantings from backend...</p>
-        ) : error ? (
-          <div className="rounded border border-red-200 bg-red-50 p-4 text-sm text-red-800 space-y-2">
-            <p className="font-medium">Backend response:</p>
-            <p className="font-mono break-all">{error}</p>
-            {!userEmail && (
-              <p>
-                Kanda <strong>Login</strong> hejuru kugira ngo winjire muri
-                Supabase maze wohereze token kuri Django.
+          <p className="text-gray-500">Loading plantings...</p>
+        ) : !userEmail ? (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <p className="font-semibold">Sign in to view plantings</p>
+              <p className="text-amber-800 mt-0.5">
+                Log in with your account to fetch planting records from the
+                API.
               </p>
-            )}
+            </div>
+            <Link
+              href="/login"
+              className="rounded bg-green-700 px-4 py-2 font-medium text-white hover:bg-green-800"
+            >
+              Go to Login
+            </Link>
+          </div>
+        ) : error ? (
+          <div className="rounded border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+            <p className="font-medium">Could not load plantings</p>
+            <p className="font-mono text-xs mt-1 break-all">{error}</p>
           </div>
         ) : plantings.length === 0 ? (
           <p className="text-gray-500">No plantings found yet.</p>
